@@ -57,4 +57,5 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: PCL-iOS build ${{ github.run_number }}
-          body: "Unsig...
+          body: "Unsigned IPA built from PojavLauncher_iOS with the no-JIT patch (-Xint). Sideload with TrollStore or SideStore."
+          files: out/*.ipa
