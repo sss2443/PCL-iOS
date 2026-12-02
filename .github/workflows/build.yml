@@ -1,0 +1,60 @@
+name: build-unsigned-ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone upstream PojavLauncher_iOS
+        run: git clone --depth 1 --recursive https://github.com/PojavLauncherTeam/PojavLauncher_iOS src
+
+      - name: Apply no-JIT patch
+        run: python3 patch/apply_nojit.py src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '8'
+
+      - name: Install build tools
+        run: |
+          brew install cmake wget || true
+          mkdir -p "$HOME/tools"
+          printf '#!/bin/sh\nexit 0\n' > "$HOME/tools/ldid"
+          chmod +x "$HOME/tools/ldid"
+          echo "$HOME/tools" >> "$GITHUB_PATH"
+
+      - name: Build IPA (unsigned)
+        run: |
+          cd src
+          make -j$(sysctl -n hw.ncpu) package PLATFORM=2 RUNNER=0 BOOTJDK="$JAVA_HOME/bin"
+
+      - name: Collect IPA
+        run: |
+          mkdir -p out
+          cp src/artifacts/*.ipa out/ 2>/dev/null || true
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCL-iOS-unsigned-ipa
+          path: out/*.ipa
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: PCL-iOS build ${{ github.run_number }}
+          body: "Unsig...
