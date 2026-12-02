@@ -32,6 +32,16 @@ jobs:
       - name: Apply no-JIT patch
         run: python3 patch/apply_nojit.py src
 
+      - name: Provide JRE (from official v2.2 IPA)
+        run: |
+          curl -sSL --retry 3 -o "$RUNNER_TEMP/pojav22.ipa" \
+            https://github.com/PojavLauncherTeam/PojavLauncher_iOS/releases/download/v2.2/net.kdt.pojavlauncher-2.2-ios.ipa
+          unzip -q "$RUNNER_TEMP/pojav22.ipa" 'Payload/PojavLauncher.app/java_runtimes/*' -d "$RUNNER_TEMP/jre"
+          mkdir -p src/depends
+          cp -R "$RUNNER_TEMP/jre/Payload/PojavLauncher.app/java_runtimes/java-8-openjdk" src/depends/
+          cp -R "$RUNNER_TEMP/jre/Payload/PojavLauncher.app/java_runtimes/java-17-openjdk" src/depends/
+          ls -la src/depends/java-8-openjdk/release src/depends/java-17-openjdk/release
+
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
@@ -48,13 +58,19 @@ jobs:
       - name: Build IPA (unsigned)
         run: |
           cd src
-          make -j$(sysctl -n hw.ncpu) package PLATFORM=2 RUNNER=0 BOOTJDK="$JAVA_HOME/bin"
+          make -j4 package PLATFORM=2 RUNNER=0 BOOTJDK="$JAVA_HOME/bin"
 
       - name: Collect IPA
         run: |
           mkdir -p out
           cp src/artifacts/*.ipa out/ 2>/dev/null || true
           ls -lh out
+
+      - name: Verify payload
+        run: |
+          unzip -l out/*.ipa | grep -q "java-8-openjdk/lib/server/libjvm.dylib"
+          unzip -l out/*.ipa | grep -q "java-17-openjdk/lib/server/libjvm.dylib"
+          echo "JRE present"
 
       - uses: actions/upload-artifact@v4
         with:
