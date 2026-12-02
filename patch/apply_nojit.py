@@ -70,4 +70,23 @@ patch(
     '\t<key>CFBundleName</key>\n\t<string>PCL</string>',
 )
 
+
+# 5. Drop java-21 from the build: upstream nightly.link JRE artifacts are dead,
+#    PCL-iOS ships Java 8/17 extracted from the official v2.2 IPA instead.
+mk = root / "Makefile"
+lines = mk.read_text(encoding="utf-8").splitlines(keepends=True)
+keep = []
+dropped = 0
+for ln in lines:
+    if ("METHOD_JAVA_UNPACK,21" in ln or "JRE21_DIR" in ln
+            or "java-21-openjdk" in ln or "jre21-ios-aarch64" in ln):
+        dropped += 1
+        continue
+    keep.append(ln)
+if dropped:
+    mk.write_text("".join(keep), encoding="utf-8")
+    print(f"[ok]   Makefile (dropped {dropped} java-21 lines)")
+else:
+    print("[skip] Makefile already patched")
+
 print("[done] no-JIT patch applied")
