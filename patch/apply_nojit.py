@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PCL-iOS: turn upstream PojavLauncher_iOS into a no-JIT build.
 
-Goal: never require a debugger / JIT entitlement, always able to launch,
-and force the JVM interpreter (-Xint) when JIT is unavailable.
+Goal: never require a debugger / JIT entitlement, never gate the UI on JIT,
+never exit because JIT is missing, and force the JVM interpreter (-Xint)
+when JIT is unavailable.
 """
 import pathlib
 import sys
@@ -43,7 +44,7 @@ patch(
     '            @"debug_skip_wait_jit": @YES,',
 )
 
-# 3. Never block the UI on a JIT wait dialog.
+# 3. Never block the launcher UI on a JIT wait dialog.
 patch(
     "Natives/LauncherNavigationController.m",
     '    localVersionList = remoteVersionList = nil;\n'
@@ -58,7 +59,35 @@ patch(
     '    BOOL hasTrollStoreJIT = getEntitlementValue(@"com.apple.private.local.sandboxed-jit");\n',
 )
 
-# 4. Show up as PCL on the home screen.
+# 4. Remove the startup JIT gate entirely: no "JIT not supported" alert,
+#    no exit(-1). This was what killed the app when the alert was dismissed.
+menu = root / "Natives/LauncherMenuViewController.m"
+ms = menu.read_text(encoding="utf-8")
+start_marker = '    if (getEntitlementValue(@"get-task-allow")) {'
+end_marker = '[self presentViewController:alert animated:YES completion:nil];'
+new_block = (
+    '    // PCL-iOS: JIT is optional. Never show a warning alert, never exit.\n'
+    '    if (isJITEnabled(false)) {\n'
+    '        NSLog(@"[PCL-iOS] JIT already enabled");\n'
+    '    } else {\n'
+    '        NSLog(@"[PCL-iOS] No JIT available, running in interpreter mode (-Xint)");\n'
+    '    }\n'
+)
+if new_block in ms:
+    print("[skip] LauncherMenuViewController.m already patched")
+elif start_marker in ms and end_marker in ms:
+    start = ms.find(start_marker)
+    e = ms.find(end_marker, start)
+    close = ms.find("\n    }\n", e)
+    if e < 0 or close < 0:
+        raise SystemExit("[fail] cannot delimit JIT gate block")
+    end = close + len("\n    }\n")
+    menu.write_text(ms[:start] + new_block + ms[end:], encoding="utf-8")
+    print("[ok]   LauncherMenuViewController.m (JIT gate removed)")
+else:
+    raise SystemExit("[fail] JIT gate block not found")
+
+# 5. Show up as PCL on the home screen.
 patch(
     "Natives/Info.plist",
     '\t<key>CFBundleDisplayName</key>\n\t<string>PojavLauncher</string>',
@@ -70,8 +99,7 @@ patch(
     '\t<key>CFBundleName</key>\n\t<string>PCL</string>',
 )
 
-
-# 5. Drop java-21 from the build: upstream nightly.link JRE artifacts are dead,
+# 6. Drop java-21 from the build: upstream nightly.link JRE artifacts are dead,
 #    PCL-iOS ships Java 8/17 extracted from the official v2.2 IPA instead.
 mk = root / "Makefile"
 lines = mk.read_text(encoding="utf-8").splitlines(keepends=True)
