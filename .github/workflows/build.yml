@@ -32,6 +32,16 @@ jobs:
       - name: Apply no-JIT patch
         run: python3 patch/apply_nojit.py src
 
+      - name: Verify patch
+        run: |
+          set -e
+          grep -q 'Xint' src/Natives/JavaLauncher.m
+          if grep -q 'exit(-1)' src/Natives/LauncherMenuViewController.m; then
+            echo 'JIT gate still present'; exit 1
+          fi
+          grep -q 'PCL' src/Natives/Info.plist
+          echo 'patch verified'
+
       - name: Provide JRE (from official v2.2 IPA)
         run: |
           curl -sSL --retry 3 -o "$RUNNER_TEMP/pojav22.ipa" \
@@ -68,9 +78,13 @@ jobs:
 
       - name: Verify payload
         run: |
+          set -e
           unzip -l out/*.ipa | grep -q "java-8-openjdk/lib/server/libjvm.dylib"
           unzip -l out/*.ipa | grep -q "java-17-openjdk/lib/server/libjvm.dylib"
-          echo "JRE present"
+          mkdir -p x
+          unzip -q -o out/*.ipa "Payload/PojavLauncher.app/PojavLauncher" -d x
+          strings x/Payload/PojavLauncher.app/PojavLauncher | grep -q "PCL-iOS: JIT is optional"
+          echo "JRE present, JIT gate gone"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -84,5 +98,5 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: PCL-iOS build ${{ github.run_number }}
-          body: "Unsigned IPA built from PojavLauncher_iOS with the no-JIT patch (-Xint). Sideload with TrollStore or SideStore."
+          body: "Unsigned IPA built from PojavLauncher_iOS with the no-JIT patch (-Xint, no startup JIT gate). Sideload with TrollStore or SideStore."
           files: out/*.ipa
