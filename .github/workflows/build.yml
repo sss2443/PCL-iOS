@@ -83,7 +83,10 @@ jobs:
           unzip -l out/*.ipa | grep -q "java-17-openjdk/lib/server/libjvm.dylib"
           mkdir -p x
           unzip -q -o out/*.ipa "Payload/PojavLauncher.app/PojavLauncher" -d x
-          strings x/Payload/PojavLauncher.app/PojavLauncher | grep -q "PCL-iOS: JIT is optional"
+          strings x/Payload/PojavLauncher.app/PojavLauncher > s.txt
+          grep -q 'PCL-iOS' s.txt
+          grep -q 'interpreter mode' s.txt
+          if grep -q 'JIT could not be enabled' s.txt; then echo 'old JIT alert still in binary'; exit 1; fi
           echo "JRE present, JIT gate gone"
 
       - uses: actions/upload-artifact@v4
